@@ -2,6 +2,9 @@
 \input{preamble}
 \begin{document}
 \input{titlepage}
+\clearpage
+\tableofcontents
+\clearpage
 
 \input{sections/01_introduction}
 \input{sections/02_mathematical_background}
@@ -14,5 +17,8 @@
 \input{sections/09_security_comparison}
 \input{sections/10_conclusions}
 
-\printbibliography[title={Перелік використаних джерел}]
+\printbibliography[
+    heading=bibintoc,
+    title={Перелік використаних джерел}
+]
 \end{document}
