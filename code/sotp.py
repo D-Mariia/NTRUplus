@@ -1,21 +1,4 @@
-def bytes_to_bits(data):
-    bits = []
-    for byte in data:
-        for j in range(8):
-            bits.append((byte >> j) & 1)
-    return bits
-
-
-def bits_to_bytes(bits):
-    if len(bits) % 8 != 0:
-        raise ValueError("Кількість бітів має бути кратною 8")
-    out = bytearray()
-    for i in range(0, len(bits), 8):
-        byte = 0
-        for j in range(8):
-            byte |= (bits[i + j] & 1) << j
-        out.append(byte)
-    return bytes(out)
+from sampling import bytes_to_bits_avx2, bits_to_bytes_avx2
 
 
 def sotp_encode(msg, b_bytes, n, q):
@@ -24,13 +7,12 @@ def sotp_encode(msg, b_bytes, n, q):
     if len(b_bytes) != n // 4:
         raise ValueError(f"Очікувався масив випадковості B довжини {n // 4} байт")
 
-    beta = bytes_to_bits(b_bytes)
-    m_bits = bytes_to_bits(msg)
+    beta = bytes_to_bits_avx2(b_bytes, 2 * n)
+    m_bits = bytes_to_bits_avx2(msg, n)
 
     poly_f = [0] * n
     for i in range(n):
-        val = ((m_bits[i] ^ beta[i]) - beta[i + n]) % q
-        poly_f[i] = val
+        poly_f[i] = ((m_bits[i] ^ beta[i]) - beta[i + n]) % q
 
     return poly_f
 
@@ -39,7 +21,7 @@ def sotp_decode(poly_f, b_bytes, n, q):
     if len(poly_f) != n or len(b_bytes) != n // 4:
         raise ValueError("Неправильна довжина вхідних даних для декодування SOTP")
 
-    beta = bytes_to_bits(b_bytes)
+    beta = bytes_to_bits_avx2(b_bytes, 2 * n)
     m_bits = [0] * n
 
     for i in range(n):
@@ -59,4 +41,4 @@ def sotp_decode(poly_f, b_bytes, n, q):
 
         m_bits[i] = xored_bit ^ beta[i]
 
-    return bits_to_bytes(m_bits)
+    return bits_to_bytes_avx2(m_bits)
