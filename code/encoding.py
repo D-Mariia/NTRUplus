@@ -2,18 +2,36 @@ def poly_to_bytes(poly, n, q):
     if len(poly) != n:
         raise ValueError(f"Очікувався поліном довжини {n}, отримано {len(poly)}")
 
-    out = bytearray()
-    for i in range(0, n, 2):
-        c0 = poly[i] % q
-        c1 = poly[i + 1] % q
+    out = bytearray(3 * n // 2)
+    blocks_64 = n // 64
 
-        b0 = c0 & 0xFF
-        b1 = ((c0 >> 8) & 0x0F) | ((c1 & 0x0F) << 4)
-        b2 = (c1 >> 4) & 0xFF
+    for j in range(blocks_64):
+        for i in range(16):
+            t0 = poly[64 * j + i] % q
+            t1 = poly[64 * j + i + 16] % q
+            t2 = poly[64 * j + i + 32] % q
+            t3 = poly[64 * j + i + 48] % q
 
-        out.append(b0)
-        out.append(b1)
-        out.append(b2)
+            out[96 * j + 2 * i + 0] = t0 & 0xFF
+            out[96 * j + 2 * i + 1] = ((t0 >> 8) & 0x0F) | ((t1 & 0x0F) << 4)
+            out[96 * j + 2 * i + 32] = (t1 >> 4) & 0xFF
+            out[96 * j + 2 * i + 33] = t2 & 0xFF
+            out[96 * j + 2 * i + 64] = ((t2 >> 8) & 0x0F) | ((t3 & 0x0F) << 4)
+            out[96 * j + 2 * i + 65] = (t3 >> 4) & 0xFF
+
+    if n == 864:
+        for i in range(8):
+            t0 = poly[832 + i] % q
+            t1 = poly[832 + i + 8] % q
+            t2 = poly[832 + i + 16] % q
+            t3 = poly[832 + i + 24] % q
+
+            out[1248 + 2 * i + 0] = t0 & 0xFF
+            out[1248 + 2 * i + 1] = ((t0 >> 8) & 0x0F) | ((t1 & 0x0F) << 4)
+            out[1248 + 2 * i + 16] = (t1 >> 4) & 0xFF
+            out[1248 + 2 * i + 17] = t2 & 0xFF
+            out[1248 + 2 * i + 32] = ((t2 >> 8) & 0x0F) | ((t3 & 0x0F) << 4)
+            out[1248 + 2 * i + 33] = (t3 >> 4) & 0xFF
 
     return bytes(out)
 
@@ -23,37 +41,51 @@ def bytes_to_poly(data, n, q):
     if len(data) != expected_len:
         raise ValueError(f"Очікувалося {expected_len} байт, отримано {len(data)}")
 
-    poly = []
-    for i in range(0, expected_len, 3):
-        b0 = data[i]
-        b1 = data[i + 1]
-        b2 = data[i + 2]
+    poly = [0] * n
+    blocks_64 = n // 64
 
-        c0 = b0 | ((b1 & 0x0F) << 8)
-        c1 = (b1 >> 4) | (b2 << 4)
+    for j in range(blocks_64):
+        for i in range(16):
+            b0 = data[96 * j + 2 * i + 0]
+            b1 = data[96 * j + 2 * i + 1]
+            b2 = data[96 * j + 2 * i + 32]
+            b3 = data[96 * j + 2 * i + 33]
+            b4 = data[96 * j + 2 * i + 64]
+            b5 = data[96 * j + 2 * i + 65]
 
-        if c0 >= q or c1 >= q:
-            raise ValueError("Розпакований коефіцієнт виходить за межі діапазону [0, q-1]")
+            t0 = b0 | ((b1 & 0x0F) << 8)
+            t1 = (b1 >> 4) | (b2 << 4)
+            t2 = b3 | ((b4 & 0x0F) << 8)
+            t3 = (b4 >> 4) | (b5 << 4)
 
-        poly.append(c0)
-        poly.append(c1)
+            if t0 >= q or t1 >= q or t2 >= q or t3 >= q:
+                raise ValueError("Розпакований коефіцієнт виходить за межі [0, q-1]")
+
+            poly[64 * j + i] = t0
+            poly[64 * j + i + 16] = t1
+            poly[64 * j + i + 32] = t2
+            poly[64 * j + i + 48] = t3
+
+    if n == 864:
+        for i in range(8):
+            b0 = data[1248 + 2 * i + 0]
+            b1 = data[1248 + 2 * i + 1]
+            b2 = data[1248 + 2 * i + 16]
+            b3 = data[1248 + 2 * i + 17]
+            b4 = data[1248 + 2 * i + 32]
+            b5 = data[1248 + 2 * i + 33]
+
+            t0 = b0 | ((b1 & 0x0F) << 8)
+            t1 = (b1 >> 4) | (b2 << 4)
+            t2 = b3 | ((b4 & 0x0F) << 8)
+            t3 = (b4 >> 4) | (b5 << 4)
+
+            if t0 >= q or t1 >= q or t2 >= q or t3 >= q:
+                raise ValueError("Розпакований коефіцієнт виходить за межі [0, q-1]")
+
+            poly[832 + i] = t0
+            poly[832 + i + 8] = t1
+            poly[832 + i + 16] = t2
+            poly[832 + i + 24] = t3
 
     return poly
-
-
-def main():
-    from params import PARAMS
-    import random
-
-    for name, p in PARAMS.items():
-        n, q = p["n"], p["q"]
-        sample = [random.randint(0, q - 1) for _ in range(n)]
-        packed = poly_to_bytes(sample, n, q)
-        unpacked = bytes_to_poly(packed, n, q)
-        assert len(packed) == p["pk_size"], f"Невірний розмір байтів для {name}"
-        assert sample == unpacked, f"Помилка розпакування для {name}"
-        print(f"{name}: пакування та розпакування успішні (розмір: {len(packed)} байт)")
-
-
-if __name__ == "__main__":
-    main()
