@@ -6,7 +6,7 @@ from params import PARAMS
 from polynomial import poly_add, poly_sub, poly_scalar_mul
 from ntt import ntt, intt, ntt_mul, ntt_inv
 from encoding import poly_to_bytes, bytes_to_poly
-from sampling import sample_poly_cbd
+from sampling import cbd1_from_bytes
 from sotp import sotp_encode, sotp_decode
 
 
@@ -29,10 +29,22 @@ def mod3_from_centered(poly, n, q):
     return res
 
 
-def shake256_bytes(data, out_len):
+def xof_bytes(seed_32, out_len):
     xof = hashlib.shake_256()
-    xof.update(data)
+    xof.update(seed_32)
     return xof.digest(out_len)
+
+
+def hash_h(msg_bytes, n):
+    digest = hashlib.sha512(msg_bytes).digest()
+    k = digest[:32]
+    r_bytes = xof_bytes(digest[32:64], n // 4)
+    return k, r_bytes
+
+
+def hash_g(r_encoded_bytes, n):
+    digest = hashlib.sha256(r_encoded_bytes).digest()
+    return xof_bytes(digest, n // 4)
 
 
 def keygen(param_name="NTRU+768", seed=None):
@@ -40,56 +52,33 @@ def keygen(param_name="NTRU+768", seed=None):
     n, q = p["n"], p["q"]
 
     if seed is None:
-        seed = os.urandom(64)
-    elif len(seed) < 64:
-        raise ValueError("Довжина seed для keygen має бути не менше 64 байт")
+        seed = os.urandom(32)
+    elif len(seed) < 32:
+        raise ValueError("Довжина seed для keygen має бути не менше 32 байт")
 
-    coins_fg = seed[:32]
-    z = seed[32:64]
-
-    nonce = 0
+    d = seed[:32]
     while True:
-        f_prime = sample_poly_cbd(coins_fg, nonce, n, q)
-        g = sample_poly_cbd(coins_fg, nonce + 1, n, q)
-        nonce = (nonce + 2) & 0xFF
+        buf = xof_bytes(d, n // 2)
+        f_prime = cbd1_from_bytes(buf[:n // 4], n, q)
+        g_prime = cbd1_from_bytes(buf[n // 4:], n, q)
 
         f = poly_scalar_mul(f_prime, 3, n, q)
         f[0] = (f[0] + 1) % q
+        g = poly_scalar_mul(g_prime, 3, n, q)
 
-        F_ntt = ntt(f, n, q)
-        G_ntt = ntt(g, n, q)
+        f_hat = ntt(f, n, q)
+        g_hat = ntt(g, n, q)
         try:
-            F_inv_ntt = ntt_inv(F_ntt, n, q)
-            ntt_inv(G_ntt, n, q)
+            f_inv_hat = ntt_inv(f_hat, n, q)
+            h_hat = ntt_mul(g_hat, f_inv_hat, n, q)
+            h_inv_hat = ntt_inv(h_hat, n, q)
             break
         except ValueError:
-            continue
+            d = hashlib.sha256(d).digest()
 
-    G_ntt = ntt(g, n, q)
-    three_G_ntt = poly_scalar_mul(G_ntt, 3, n, q)
-    H_ntt = ntt_mul(three_G_ntt, F_inv_ntt, n, q)
-
-    pk = poly_to_bytes(H_ntt, n, q)
-    pk_hash = hashlib.sha3_256(pk).digest()
-    f_bytes = poly_to_bytes(F_ntt, n, q)
-
-    sk = f_bytes + pk + pk_hash + z
+    pk = poly_to_bytes(h_hat, n, q)
+    sk = poly_to_bytes(f_hat, n, q) + poly_to_bytes(h_inv_hat, n, q)
     return pk, sk
-
-
-def _pke_encrypt(pk_ntt, msg, coins, n, q):
-    r = sample_poly_cbd(coins, 0, n, q)
-    r_bytes = poly_to_bytes(r, n, q)
-    u = shake256_bytes(r_bytes, n // 8)
-
-    e = sotp_encode(msg, u, n, q)
-
-    R_ntt = ntt(r, n, q)
-    E_ntt = ntt(e, n, q)
-
-    HR_ntt = ntt_mul(pk_ntt, R_ntt, n, q)
-    C_ntt = poly_add(HR_ntt, E_ntt, n, q)
-    return poly_to_bytes(C_ntt, n, q)
 
 
 def encaps(pk, param_name="NTRU+768", msg=None):
@@ -97,20 +86,26 @@ def encaps(pk, param_name="NTRU+768", msg=None):
     n, q = p["n"], p["q"]
 
     if len(pk) != p["pk_size"]:
-        raise ValueError(f"Неправильний розмір публічного ключа: очікувалося {p['pk_size']} байт")
+        raise ValueError(f"Неправильний розмір pk: очікувалося {p['pk_size']} байт")
 
     if msg is None:
         msg = os.urandom(n // 8)
     elif len(msg) != n // 8:
-        raise ValueError(f"Неправильний розмір повідомлення: очікувалося {n // 8} байт")
+        raise ValueError(f"Неправильний розмір msg: очікувалося {n // 8} байт")
 
-    pk_hash = hashlib.sha3_256(pk).digest()
-    buf = hashlib.sha3_512(msg + pk_hash).digest()
-    shared_key = buf[:32]
-    coins = buf[32:64]
+    shared_key, r_bytes = hash_h(msg, n)
+    r = cbd1_from_bytes(r_bytes, n, q)
 
-    pk_ntt = bytes_to_poly(pk, n, q)
-    ct = _pke_encrypt(pk_ntt, msg, coins, n, q)
+    h_hat = bytes_to_poly(pk, n, q)
+    r_hat = ntt(r, n, q)
+
+    b_bytes = hash_g(poly_to_bytes(r_hat, n, q), n)
+    m_poly = sotp_encode(msg, b_bytes, n, q)
+    m_hat = ntt(m_poly, n, q)
+
+    hr_hat = ntt_mul(h_hat, r_hat, n, q)
+    c_hat = poly_add(hr_hat, m_hat, n, q)
+    ct = poly_to_bytes(c_hat, n, q)
     return ct, shared_key
 
 
@@ -119,70 +114,36 @@ def decaps(sk, ct, param_name="NTRU+768"):
     n, q = p["n"], p["q"]
     poly_bytes_len = 3 * n // 2
 
-    expected_sk_len = 2 * poly_bytes_len + 64
-    if len(sk) != expected_sk_len:
-        raise ValueError(f"Неправильний розмір секретного ключа: очікувалося {expected_sk_len} байт")
+    if len(sk) != p["sk_size"]:
+        raise ValueError(f"Неправильний розмір sk: очікувалося {p['sk_size']} байт")
     if len(ct) != p["ct_size"]:
-        raise ValueError(f"Неправильний розмір шифротексту: очікувалося {p['ct_size']} байт")
+        raise ValueError(f"Неправильний розмір ct: очікувалося {p['ct_size']} байт")
 
-    f_bytes = sk[:poly_bytes_len]
-    pk = sk[poly_bytes_len:2 * poly_bytes_len]
-    pk_hash = sk[2 * poly_bytes_len:2 * poly_bytes_len + 32]
-    z = sk[2 * poly_bytes_len + 32:]
+    f_hat = bytes_to_poly(sk[:poly_bytes_len], n, q)
+    h_inv_hat = bytes_to_poly(sk[poly_bytes_len:], n, q)
+    c_hat = bytes_to_poly(ct, n, q)
 
-    k_reject = hashlib.sha3_256(z + ct).digest()
+    cf_hat = ntt_mul(c_hat, f_hat, n, q)
+    cf = intt(cf_hat, n, q)
+    m_poly = mod3_from_centered(cf, n, q)
 
+    m_hat = ntt(m_poly, n, q)
+    c_minus_m_hat = poly_sub(c_hat, m_hat, n, q)
+    r_hat = ntt_mul(c_minus_m_hat, h_inv_hat, n, q)
+    r_rec = intt(r_hat, n, q)
+
+    b_bytes = hash_g(poly_to_bytes(r_hat, n, q), n)
     try:
-        F_ntt = bytes_to_poly(f_bytes, n, q)
-        H_ntt = bytes_to_poly(pk, n, q)
-        C_ntt = bytes_to_poly(ct, n, q)
+        msg_rec = sotp_decode(m_poly, b_bytes, n, q)
     except ValueError:
-        return k_reject
+        return b"\x00" * 32
 
-    CF_ntt = ntt_mul(C_ntt, F_ntt, n, q)
-    cf = intt(CF_ntt, n, q)
-    e_rec = mod3_from_centered(cf, n, q)
-
-    try:
-        H_inv_ntt = ntt_inv(H_ntt, n, q)
-    except ValueError:
-        return k_reject
-
-    E_rec_ntt = ntt(e_rec, n, q)
-    C_minus_E_ntt = poly_sub(C_ntt, E_rec_ntt, n, q)
-    R_rec_ntt = ntt_mul(C_minus_E_ntt, H_inv_ntt, n, q)
-    r_rec = intt(R_rec_ntt, n, q)
+    k_cand, r_prime_bytes = hash_h(msg_rec, n)
+    r_prime = cbd1_from_bytes(r_prime_bytes, n, q)
 
     r_rec_bytes = poly_to_bytes(r_rec, n, q)
-    u_rec = shake256_bytes(r_rec_bytes, n // 8)
-    try:
-        msg_rec = sotp_decode(e_rec, u_rec, n, q)
-    except ValueError:
-        return k_reject
+    r_prime_poly_bytes = poly_to_bytes(r_prime, n, q)
 
-    buf = hashlib.sha3_512(msg_rec + pk_hash).digest()
-    k_cand = buf[:32]
-    coins_cand = buf[32:64]
-
-    ct_check = _pke_encrypt(H_ntt, msg_rec, coins_cand, n, q)
-    if hmac.compare_digest(ct, ct_check):
+    if hmac.compare_digest(r_rec_bytes, r_prime_poly_bytes):
         return k_cand
-    return k_reject
-
-
-def main():
-    for name in PARAMS:
-        pk, sk = keygen(name)
-        ct, k_sender = encaps(pk, name)
-        k_receiver = decaps(sk, ct, name)
-        assert k_sender == k_receiver, f"Спільні ключі не збігаються для {name}!"
-
-        tampered_ct = bytes([ct[0] ^ 0xFF]) + ct[1:]
-        k_tampered = decaps(sk, tampered_ct, name)
-        assert k_tampered != k_sender, f"Система не відхилила пошкоджений шифротекст для {name}!"
-
-        print(f"{name}: KeyGen, Encaps та Decaps успішні (розмір pk={len(pk)} Б, ct={len(ct)} Б)")
-
-
-if __name__ == "__main__":
-    main()
+    return b"\x00" * 32
