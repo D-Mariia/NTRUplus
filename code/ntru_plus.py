@@ -57,8 +57,10 @@ def keygen(param_name="NTRU+768", seed=None):
         f[0] = (f[0] + 1) % q
 
         F_ntt = ntt(f, n, q)
+        G_ntt = ntt(g, n, q)
         try:
             F_inv_ntt = ntt_inv(F_ntt, n, q)
+            ntt_inv(G_ntt, n, q)
             break
         except ValueError:
             continue
