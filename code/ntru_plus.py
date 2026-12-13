@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import os
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 from params import PARAMS
 from polynomial import poly_add, poly_sub, poly_scalar_mul
@@ -30,9 +31,11 @@ def mod3_from_centered(poly, n, q):
 
 
 def xof_bytes(seed_32, out_len):
-    xof = hashlib.shake_256()
-    xof.update(seed_32)
-    return xof.digest(out_len)
+    if len(seed_32) != 32:
+        raise ValueError("Ключ для AES256-CTR має бути довжиною 32 байти")
+    cipher = Cipher(algorithms.AES(seed_32), modes.CTR(b"\x00" * 16))
+    encryptor = cipher.encryptor()
+    return encryptor.update(b"\x00" * out_len) + encryptor.finalize()
 
 
 def hash_h(msg_bytes, n):
