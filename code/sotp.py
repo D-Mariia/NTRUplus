@@ -18,68 +18,45 @@ def bits_to_bytes(bits):
     return bytes(out)
 
 
-def sotp_encode(msg, u, n, q):
-    expected_bytes = n // 8
-    if len(msg) != expected_bytes or len(u) != expected_bytes:
-        raise ValueError(f"Очікувалися масиви довжини {expected_bytes} байт")
+def sotp_encode(msg, b_bytes, n, q):
+    if len(msg) != n // 8:
+        raise ValueError(f"Очікувалося повідомлення довжини {n // 8} байт")
+    if len(b_bytes) != n // 4:
+        raise ValueError(f"Очікувався масив випадковості B довжини {n // 4} байт")
 
+    beta = bytes_to_bits(b_bytes)
     m_bits = bytes_to_bits(msg)
-    u_bits = bytes_to_bits(u)
 
-    poly_e = [0] * n
+    poly_f = [0] * n
     for i in range(n):
-        val = (u_bits[i] - m_bits[i]) % q
-        poly_e[i] = val
+        val = ((m_bits[i] ^ beta[i]) - beta[i + n]) % q
+        poly_f[i] = val
 
-    return poly_e
+    return poly_f
 
 
-def sotp_decode(poly_e, u, n, q):
-    expected_bytes = n // 8
-    if len(poly_e) != n or len(u) != expected_bytes:
+def sotp_decode(poly_f, b_bytes, n, q):
+    if len(poly_f) != n or len(b_bytes) != n // 4:
         raise ValueError("Неправильна довжина вхідних даних для декодування SOTP")
 
-    u_bits = bytes_to_bits(u)
+    beta = bytes_to_bits(b_bytes)
     m_bits = [0] * n
-    weight = 0
 
     for i in range(n):
-        c = poly_e[i] % q
+        c = poly_f[i] % q
         if c == 0:
-            e_signed = 0
+            f_signed = 0
         elif c == 1:
-            e_signed = 1
-            weight += 1
+            f_signed = 1
         elif c == q - 1:
-            e_signed = -1
-            weight += 1
+            f_signed = -1
         else:
             raise ValueError("Помилка декодування SOTP: коефіцієнт не належить {-1, 0, 1}")
 
-        m_bit = (u_bits[i] - e_signed) & 1
-        if (u_bits[i] - m_bit) != e_signed:
+        xored_bit = f_signed + beta[i + n]
+        if xored_bit not in (0, 1):
             raise ValueError("Помилка декодування SOTP: порушено узгодженість бітів")
 
-        m_bits[i] = m_bit
+        m_bits[i] = xored_bit ^ beta[i]
 
     return bits_to_bytes(m_bits)
-
-
-def main():
-    import os
-    from params import PARAMS
-
-    for name, p in PARAMS.items():
-        n, q = p["n"], p["q"]
-        msg = os.urandom(n // 8)
-        u = os.urandom(n // 8)
-
-        encoded_poly = sotp_encode(msg, u, n, q)
-        decoded_msg = sotp_decode(encoded_poly, u, n, q)
-
-        assert decoded_msg == msg, f"Повідомлення не збігається після декодування для {name}"
-        print(f"{name}: кодування та декодування SOTP успішні (розмір повідомлення: {len(msg)} байт)")
-
-
-if __name__ == "__main__":
-    main()
