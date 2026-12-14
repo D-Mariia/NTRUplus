@@ -1,44 +1,49 @@
-from sampling import bytes_to_bits_avx2, bits_to_bytes_avx2
+from sampling import cbd1_from_bytes
 
 
-def sotp_encode(msg, b_bytes, n, q):
-    if len(msg) != n // 8:
-        raise ValueError(f"Очікувалося повідомлення довжини {n // 8} байт")
-    if len(b_bytes) != n // 4:
-        raise ValueError(f"Очікувався масив випадковості B довжини {n // 4} байт")
+def sotp_encode(msg, buf, n, q):
+    half = n // 8
+    if len(msg) != half or len(buf) != n // 4:
+        raise ValueError(f"Очікувалися msg={half} Б та buf={n // 4} Б")
 
-    beta = bytes_to_bits_avx2(b_bytes, 2 * n)
-    m_bits = bytes_to_bits_avx2(msg, n)
+    tmp = bytearray(n // 4)
+    for i in range(half):
+        tmp[i] = buf[i] ^ msg[i]
+    for i in range(half, n // 4):
+        tmp[i] = buf[i]
 
-    poly_f = [0] * n
-    for i in range(n):
-        poly_f[i] = ((m_bits[i] ^ beta[i]) - beta[i + n]) % q
-
-    return poly_f
+    return cbd1_from_bytes(bytes(tmp), n, q)
 
 
-def sotp_decode(poly_f, b_bytes, n, q):
-    if len(poly_f) != n or len(b_bytes) != n // 4:
+def sotp_decode(poly_e, buf, n, q):
+    half = n // 8
+    if len(poly_e) != n or len(buf) != n // 4:
         raise ValueError("Неправильна довжина вхідних даних для декодування SOTP")
 
-    beta = bytes_to_bits_avx2(b_bytes, 2 * n)
-    m_bits = [0] * n
+    msg = bytearray(half)
+    fail = 0
 
-    for i in range(n):
-        c = poly_f[i] % q
-        if c == 0:
-            f_signed = 0
-        elif c == 1:
-            f_signed = 1
-        elif c == q - 1:
-            f_signed = -1
-        else:
-            raise ValueError("Помилка декодування SOTP: коефіцієнт не належить {-1, 0, 1}")
+    for i in range(half):
+        t0 = buf[i + half]
+        t1 = 0
+        for j in range(8):
+            e_val = poly_e[8 * i + j] % q
+            if e_val == q - 1:
+                e_signed = -1
+            elif e_val in (0, 1):
+                e_signed = e_val
+            else:
+                raise ValueError("Помилка декодування SOTP: коефіцієнт не в {-1, 0, 1}")
 
-        xored_bit = f_signed + beta[i + n]
-        if xored_bit not in (0, 1):
-            raise ValueError("Помилка декодування SOTP: порушено узгодженість бітів")
+            t2 = (t0 & 1) + e_signed
+            if t2 not in (0, 1):
+                fail = 1
+            t1 ^= (t2 & 1) << j
+            t0 >>= 1
 
-        m_bits[i] = xored_bit ^ beta[i]
+        msg[i] = t1 ^ buf[i]
 
-    return bits_to_bytes_avx2(m_bits)
+    if fail:
+        raise ValueError("Помилка декодування SOTP: порушено узгодженість бітів")
+
+    return bytes(msg)
