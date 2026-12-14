@@ -1,3 +1,4 @@
+import argparse
 from params import PARAMS
 from ntru_plus import keygen, encaps, decaps
 
@@ -30,5 +31,22 @@ def run_demo(param_name="NTRU+768"):
     print("    Результат: модифікований шифротекст успішно відхилено\n")
 
 
+def main():
+    choices = list(PARAMS.keys()) + ["all"]
+    parser = argparse.ArgumentParser(description="Демонстрація роботи постквантового KEM NTRU+")
+    parser.add_argument(
+        "param",
+        nargs="?",
+        default="NTRU+768",
+        choices=choices,
+        help="Набір параметрів (NTRU+768, NTRU+864, NTRU+1152 або all)"
+    )
+    args = parser.parse_args()
+
+    targets = list(PARAMS.keys()) if args.param == "all" else [args.param]
+    for name in targets:
+        run_demo(name)
+
+
 if __name__ == "__main__":
-    run_demo("NTRU+768")
+    main()
