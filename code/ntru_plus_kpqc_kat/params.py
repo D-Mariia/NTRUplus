@@ -1,16 +1,4 @@
 PARAMS = {
-    "NTRU+576": {
-        "n": 576,
-        "q": 3457,
-        "d": 2,
-        "pk_size": 864,
-        "ct_size": 864,
-        "sk_size": 1760,
-        "sec_classical": 115,
-        "sec_quantum": 104,
-        "log_delta": -487
-    },
-
     "NTRU+768": {
         "n": 768,
         "q": 3457,

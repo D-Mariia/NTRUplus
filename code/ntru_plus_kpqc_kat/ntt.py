@@ -117,8 +117,6 @@ def _from_mont_table(table):
 def block_size(n):
     if n == 864:
         return 3
-    if n == 576:
-        return 2
     return 4
 
 
@@ -141,44 +139,12 @@ def _get_steps(n):
 
     return radix3_steps, radix2_steps
 
-
-def _generate_zetas_from_tree(n, q=Q):
-    m = q - 1
-    exps = [m // 6, (5 * m) // 6]
-    zetas = [1, pow(7, m // 6, q)]
-
-    radix3_steps, radix2_steps = _get_steps(n)
-
-    for _ in radix3_steps:
-        next_exps = []
-        for e in exps:
-            e_base = e // 3
-            zetas.append(pow(7, e_base, q))
-            zetas.append(pow(7, (2 * e_base) % m, q))
-            next_exps.append(e_base)
-            next_exps.append((e_base + m // 3) % m)
-            next_exps.append((e_base + (2 * m) // 3) % m)
-        exps = next_exps
-
-    for _ in radix2_steps:
-        next_exps = []
-        for e in exps:
-            e_base = e // 2
-            zetas.append(pow(7, e_base, q))
-            next_exps.append(e_base)
-            next_exps.append((e_base + m // 2) % m)
-        exps = next_exps
-
-    return zetas
-
-
 _ZETAS_CACHE = {
-    576: _generate_zetas_from_tree(576, Q),
     768: _from_mont_table(_ZETAS_MONT_768),
     864: _from_mont_table(_ZETAS_MONT_864),
     1152: _from_mont_table(_ZETAS_MONT_1152),
 }
-_STEPS_CACHE = {n: _get_steps(n) for n in (576, 768, 864, 1152)}
+_STEPS_CACHE = {n: _get_steps(n) for n in (768, 864, 1152)}
 
 
 def ntt(a, n, q=Q):
