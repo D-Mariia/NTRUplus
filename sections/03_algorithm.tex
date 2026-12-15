@@ -88,3 +88,55 @@ $i=0,\ldots,n-1$ обчислюється значення
 елемента кільця $R_q$ має фіксовану довжину $3n/2$ байт. Під час розпакування
 обов'язково перевіряється канонічність відновлених коефіцієнтів
 ($0 \le a_k < q$).
+
+\subsection{Алгоритми механізму інкапсуляції ключів NTRU+}
+
+Механізм інкапсуляції ключів NTRU+ складається з трьох основних алгоритмів:
+генерації ключової пари ($\operatorname{KeyGen}$), інкапсуляції
+($\operatorname{Encaps}$) та декапсуляції ($\operatorname{Decaps}$). Усі
+обчислення над поліномами виконуються у NTT-представленні, що позначається
+символом $\widehat{a} = \operatorname{NTT}(a)$.
+
+\subsubsection{Генерація ключів ($\mathrm{KeyGen}$)}
+
+\begin{enumerate}
+    \item Генеруються випадкові поліноми $f', g \leftarrow \psi_1^n$ за
+    допомогою функції $\operatorname{CBD}_1$ та формується секретний поліном
+    $f = 3f' + 1$.
+    \item Обчислюються образи $\widehat{f} = \operatorname{NTT}(f)$ та
+    $\widehat{g} = \operatorname{NTT}(g)$. Якщо хоча б один із поліномів
+    $f$ або $g$ не має оберненого елемента у кільці $R_q$, генерація
+    повторюється.
+    \item Знаходяться обернені елементи $\widehat{f}^{-1}$ та
+    $\widehat{g}^{-1}$ у NTT-домені, після чого обчислюються компоненти
+    \[
+        \widehat{h} = \widehat{g} \cdot \widehat{f}^{-1}, \qquad
+        \widehat{h}^{-1} = \widehat{f} \cdot \widehat{g}^{-1}.
+    \]
+    \item Формується відкритий ключ $pk = \operatorname{Encode}_q(\widehat{h})$
+    розміром $3n/2$ байт та секретний ключ
+    \[
+        sk = \operatorname{Encode}_q(\widehat{f}) \parallel
+        \operatorname{Encode}_q(\widehat{h}^{-1}) \parallel \mathcal{F}(pk)
+    \]
+    загальним розміром $3n + 32$ байт.
+\end{enumerate}
+
+\subsubsection{Інкапсуляція ключа ($\mathrm{Encaps}$)}
+
+\begin{enumerate}
+    \item Відправник розпаковує відкритий ключ $\widehat{h} = \operatorname{Decode}_q(pk)$
+    та генерує рівномірно випадкове повідомлення $m \leftarrow \{0,1\}^{n/8}$.
+    \item Обчислюється геш $(K \parallel r_{\mathrm{seed}}) = \mathcal{H}(m \parallel \mathcal{F}(pk))$,
+    де $K\in\{0,1\}^{256}$ --- спільний сеансовий ключ, а $r_{\mathrm{seed}}$ ---
+    початковий стан генерації випадковості.
+    \item Формується поліном $r = \operatorname{CBD}_1(r_{\mathrm{seed}})$,
+    обчислюється його образ $\widehat{r} = \operatorname{NTT}(r)$ та гешується
+    байтове представлення $u = \mathcal{G}(\operatorname{Encode}_q(\widehat{r}))$.
+    \item Повідомлення $m$ кодується у поліном помилки
+    $e = \operatorname{SOTP\_Encode}(m, u)$ та переводиться в NTT-домен
+    $\widehat{e} = \operatorname{NTT}(e)$.
+    \item Обчислюється шифротекст $\widehat{c} = \widehat{h}\cdot\widehat{r} + \widehat{e}$,
+    який упаковується у байтовий рядок $ct = \operatorname{Encode}_q(\widehat{c})$
+    довжиною $3n/2$ байт. Алгоритм повертає пару $(ct, K)$.
+\end{enumerate}
