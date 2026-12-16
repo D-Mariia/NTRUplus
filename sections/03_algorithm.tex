@@ -140,3 +140,30 @@ $i=0,\ldots,n-1$ обчислюється значення
     який упаковується у байтовий рядок $ct = \operatorname{Encode}_q(\widehat{c})$
     довжиною $3n/2$ байт. Алгоритм повертає пару $(ct, K)$.
 \end{enumerate}
+
+\subsubsection{Декапсуляція ключа ($\mathrm{Decaps}$)}
+
+\begin{enumerate}
+    \item Із секретного ключа $sk$ та шифротексту $ct$ розпаковуються
+    поліноми $\widehat{f}$, $\widehat{h}^{-1}$, $\widehat{c}$ та геш $h_{pk}$.
+    \item Обчислюється проміжний поліном у коефіцієнтному представленні:
+    \[
+        c_f = \operatorname{INTT}(\widehat{c} \cdot \widehat{f}).
+    \]
+    Оскільки $\widehat{c}\cdot\widehat{f} = \operatorname{NTT}(3gr + ef)$,
+    за умови відсутності переповнення модуля $q$ виконується
+    $c_f \bmod^{\pm} q = 3gr + ef$.
+    \item Відновлюється поліном помилки $e' = (c_f \bmod^{\pm} q) \bmod^{\pm} 3$
+    (оскільки $f \equiv 1 \pmod 3$, маємо $3gr + ef \equiv e \pmod 3$).
+    \item Відновлюється образ полінома
+    $\widehat{r}' = (\widehat{c} - \operatorname{NTT}(e')) \cdot \widehat{h}^{-1}$
+    та обчислюється вектор $u' = \mathcal{G}(\operatorname{Encode}_q(\widehat{r}'))$.
+    \item Виконується декодування $m' = \operatorname{SOTP\_Decode}(e', u')$.
+    Якщо декодування успішне, повторно обчислюються
+    $(K' \parallel r'_{\mathrm{seed}}) = \mathcal{H}(m' \parallel h_{pk})$ та
+    $\widehat{r}_0 = \operatorname{NTT}(\operatorname{CBD}_1(r'_{\mathrm{seed}}))$.
+    \item Виконується перевірка цілісності
+    $\operatorname{Encode}_q(\widehat{r}') = \operatorname{Encode}_q(\widehat{r}_0)$
+    за сталий час. У разі збігу повертається спільний ключ $K'$, інакше ---
+    нульовий ключ $0^{256}$ (явна відмова від невалідного шифротексту).
+\end{enumerate}
