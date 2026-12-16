@@ -155,3 +155,37 @@ $K$, отриманого відправником під час інкапсу�
 \[
     \operatorname{Decaps}(sk, ct \oplus \Delta) = 0^{256}.
 \]
+
+Для фіналізованої реалізації у директорії \texttt{ntru\_plus\_kpqc\_kat}
+додатково було виконано верифікацію на офіційних еталонних тестових векторах
+KAT специфікації 2026 у відкритому GitHub-репозиторії розробників. Для цього
+створено модуль \texttt{test\_kat.py}, який автоматично зчитує еталонні файли
+відповідей \texttt{PQCkemKAT\_*.rsp} для наборів параметрів NTRU+768, NTRU+864
+та NTRU+1152 (по 100 тестових векторів для кожного набору). У межах кожного
+тестового випадку за фіксованим початковим станом генератора випадковості
+виконувалася детермінована генерація ключової пари, інкапсуляція та
+декапсуляція з перевіркою побітового збігу згенерованих значень $pk$, $sk$,
+$ct$ та $ss$ із еталонними даними, а також перевірка відхилення пошкодженого
+шифротексту.
+
+Узагальнені результати функціонального тестування обох реалізацій та
+верифікації на еталонних векторах KAT наведено у таблиці~\ref{tab:kat_testing}.
+
+\begin{table}[htbp]
+    \centering
+    \caption{Результати функціонального тестування KEM та верифікації KAT}
+    \label{tab:kat_testing}
+    \small
+    \begin{tabular}{|l|c|c|c|c|}
+        \hline
+        \textbf{Набір параметрів} & \textbf{Директорія} &
+        \textbf{Демо KEM} & \textbf{Тести KAT} & \textbf{IND-CCA2} \\ \hline
+        NTRU+576  & \texttt{ntru\_plus\_base}      & PASS & --- & PASS \\ \hline
+        NTRU+768  & \texttt{ntru\_plus\_base}      & PASS & --- & PASS \\ \hline
+        NTRU+864  & \texttt{ntru\_plus\_base}      & PASS & --- & PASS \\ \hline
+        NTRU+1152 & \texttt{ntru\_plus\_base}      & PASS & --- & PASS \\ \hline
+        NTRU+768  & \texttt{ntru\_plus\_kpqc\_kat} & PASS & 100/100 PASS & PASS \\ \hline
+        NTRU+864  & \texttt{ntru\_plus\_kpqc\_kat} & PASS & 100/100 PASS & PASS \\ \hline
+        NTRU+1152 & \texttt{ntru\_plus\_kpqc\_kat} & PASS & 100/100 PASS & PASS \\ \hline
+    \end{tabular}
+\end{table}
