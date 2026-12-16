@@ -169,3 +169,41 @@ $N=25$ ітераціями для кожного набору. Отримані
         NTRU+1152 & 154.065 & 43.445 & 78.878 & 276.388 \\ \hline
     \end{tabular}
 \end{table}
+
+У директорії \texttt{ntru\_plus\_kpqc\_kat} скрипт \texttt{benchmark\_kem.py}
+тестує три актуальні набори параметрів специфікації 2026 року
+(NTRU+768, NTRU+864 та NTRU+1152) у двох режимах роботи: у штатному режимі
+з використанням оптимізованого NTT (\texttt{use\_ntt=True}, $N=30$ ітерацій)
+та в модифікованому режимі без використання NTT (\texttt{use\_ntt=False},
+$N=5$ ітерацій), де поліноміальні обчислення виконуються безпосередньо
+у кільці $R_q$. За результатами вимірювань скрипт додатково обчислює
+загальний коефіцієнт прискорення повного циклу операцій:
+\[
+    S_{\Sigma} = \frac{\overline{t}_{\Sigma,\,\text{без NTT}}}
+    {\overline{t}_{\Sigma,\,\text{з NTT}}}.
+\]
+Результати роботи цього бенчмарку наведено у таблиці~\ref{tab:kat_kem_performance}.
+
+\begin{table}[htbp]
+    \centering
+    \caption{Порівняння швидкодії операцій KEM у режимах із NTT та без NTT 
+    специфікації 2026 року (\texttt{ntru\_plus\_kpqc\_kat})}
+    \label{tab:kat_kem_performance}
+    \small
+    \setlength{\tabcolsep}{4pt}
+    \begin{tabular}{|l|r|r|r|r|r|r|r|}
+        \hline
+        \textbf{Набір} &
+        \multicolumn{2}{c|}{\textbf{\texttt{KeyGen}, мс}} &
+        \multicolumn{2}{c|}{\textbf{\texttt{Encaps}, мс}} &
+        \multicolumn{2}{c|}{\textbf{\texttt{Decaps}, мс}} &
+        \textbf{Прискор.} \\
+        \cline{2-7}
+        & \textbf{З NTT} & \textbf{Без NTT} &
+          \textbf{З NTT} & \textbf{Без NTT} &
+          \textbf{З NTT} & \textbf{Без NTT} & $S_{\Sigma}$ \\ \hline
+        NTRU+768  & 9.45  & 1765.84 & 6.21  & 172.81 & 10.82 & 337.53 & 85.9$\times$  \\ \hline
+        NTRU+864  & 11.15 & 1938.40 & 7.58  & 223.47 & 12.24 & 428.80 & 83.6$\times$  \\ \hline
+        NTRU+1152 & 17.11 & 4403.14 & 10.83 & 391.24 & 16.46 & 749.93 & 124.9$\times$ \\ \hline
+    \end{tabular}
+\end{table}
